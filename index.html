@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>자석과 철가루 · Magnetic filings</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="stage" aria-label="자석과 철가루 시뮬레이션"></div>
+
+    <header class="hud">
+      <h1>자석과 철가루</h1>
+      <p>
+        자석을 드래그해 옮기고, 스크롤로 회전시켜 보세요.<br />
+        더블 클릭하면 극성이 뒤집힙니다.
+      </p>
+    </header>
+
+    <section class="panel" aria-label="설정">
+      <label class="slider">
+        <span>철가루 <b id="countValue">1600</b></span>
+        <input
+          id="count"
+          type="range"
+          min="400"
+          max="3200"
+          step="100"
+          value="1600"
+        />
+      </label>
+
+      <label class="check">
+        <input id="fieldLines" type="checkbox" checked />
+        <span>자기장 선</span>
+      </label>
+
+      <button id="scatter" type="button">다시 흩뿌리기</button>
+    </section>
+
+    <p class="shortcuts">Space 일시정지 · R 다시 흩뿌리기</p>
+
+    <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+    <script src="Particle.js"></script>
+    <script src="ParticleSystem.js"></script>
+    <script src="sketch.js"></script>
+  </body>
+</html>
