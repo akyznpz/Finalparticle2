@@ -9,6 +9,7 @@ function setup() {
   const canvas = createCanvas(windowWidth, windowHeight);
   canvas.parent('stage');
   pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
+  frameRate(60);
 
   fieldToggle = document.getElementById('fieldLines');
   countSlider = document.getElementById('count');
@@ -16,12 +17,18 @@ function setup() {
 
   system = new ParticleSystem(windowWidth, windowHeight, Number(countSlider.value));
 
-  const size = constrain(Math.min(windowWidth, windowHeight) * 0.32, 120, 180);
+  const size = constrain(Math.min(windowWidth, windowHeight) * 0.12, 70, 100);
   system.addMagnet(
-    new Magnet(windowWidth * 0.37, windowHeight * 0.44, -0.34, size, size * 0.22)
+    new Magnet(windowWidth * 0.32, windowHeight * 0.32, 1, size) // N
   );
   system.addMagnet(
-    new Magnet(windowWidth * 0.63, windowHeight * 0.58, Math.PI * 0.72, size, size * 0.22)
+    new Magnet(windowWidth * 0.68, windowHeight * 0.32, -1, size) // S
+  );
+  system.addMagnet(
+    new Magnet(windowWidth * 0.32, windowHeight * 0.68, 1, size) // N
+  );
+  system.addMagnet(
+    new Magnet(windowWidth * 0.68, windowHeight * 0.68, -1, size) // S
   );
 
   system.populate();
@@ -42,33 +49,17 @@ function setup() {
 function draw() {
   const ctx = drawingContext;
 
-  ctx.fillStyle = '#06080d';
+  // 흰 캔버스
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
-  drawAmbience(ctx);
 
   if (fieldToggle.checked) system.drawFieldLines(ctx);
 
   system.update(paused ? 0 : 1);
-  system.drawParticles(ctx);
   system.drawMagnets(ctx);
+  system.drawParticles(ctx);
 
   if (paused) drawPausedBadge(ctx);
-}
-
-// 화면 중앙이 살짝 밝은, 은은한 배경
-function drawAmbience(ctx) {
-  const g = ctx.createRadialGradient(
-    width / 2,
-    height / 2,
-    0,
-    width / 2,
-    height / 2,
-    Math.max(width, height) * 0.75
-  );
-  g.addColorStop(0, 'rgba(26, 36, 56, 0.55)');
-  g.addColorStop(1, 'rgba(6, 8, 13, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, width, height);
 }
 
 function drawPausedBadge(ctx) {
@@ -78,12 +69,12 @@ function drawPausedBadge(ctx) {
   ctx.textBaseline = 'middle';
   const text = '일시정지 — Space';
   const w = ctx.measureText(text).width + 24;
-  ctx.fillStyle = 'rgba(15, 20, 30, 0.8)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
   roundRectPath(ctx, width / 2 - w / 2, 22, w, 30, 15);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)';
   ctx.stroke();
-  ctx.fillStyle = '#aebbd0';
+  ctx.fillStyle = '#333333';
   ctx.fillText(text, width / 2, 37);
   ctx.restore();
 }
@@ -96,7 +87,11 @@ function mousePressed() {
     magnet,
     offsetX: magnet.pos.x - mouseX,
     offsetY: magnet.pos.y - mouseY,
+    lastX: mouseX,
+    lastY: mouseY,
   };
+  magnet.dragging = true;
+  magnet.vel.set(0, 0);
   cursor('grabbing');
   return false;
 }
@@ -104,29 +99,23 @@ function mousePressed() {
 function mouseDragged() {
   if (!dragging) return;
   const m = dragging.magnet;
-  const margin = m.length / 2 + m.thickness;
+  const margin = m.size / 2 + 12;
   m.pos.x = constrain(mouseX + dragging.offsetX, margin, width - margin);
   m.pos.y = constrain(mouseY + dragging.offsetY, margin, height - margin);
+
+  // 던졌을 때 이어지는 움직임을 위해 드래그 속도를 기록한다.
+  m.vel.set((mouseX - dragging.lastX) * 0.35, (mouseY - dragging.lastY) * 0.35);
+  dragging.lastX = mouseX;
+  dragging.lastY = mouseY;
   return false;
 }
 
 function mouseReleased() {
   if (dragging) {
+    dragging.magnet.dragging = false;
     dragging = null;
     cursor('grab');
   }
-}
-
-function doubleClicked() {
-  const magnet = system.hitMagnet(mouseX, mouseY);
-  if (magnet) magnet.flip();
-}
-
-function mouseWheel(event) {
-  const magnet = system.hitMagnet(mouseX, mouseY);
-  if (!magnet) return;
-  magnet.setAngle(magnet.angle + event.delta * 0.0015);
-  return false;
 }
 
 function mouseMoved() {
