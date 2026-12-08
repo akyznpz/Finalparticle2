@@ -161,6 +161,7 @@ class ParticleSystem {
     this._fieldScratch = { x: 0, y: 0 };
     this._gradScratch = { x: 0, y: 0 };
     this._magScratch = { x: 0, y: 0 };
+    this._avoidScratch = { x: 0, y: 0 };
   }
 
   addMagnet(magnet) {
@@ -198,10 +199,33 @@ class ParticleSystem {
   }
 
   spawn(p) {
+    // 자석 주변에 더 자주 뿌려서, 화면 전체가 아니라
+    // 자석 주위에서 철가루의 흐름이 잘 보이게 한다.
+    if (this.magnets.length && Math.random() < 0.6) {
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const m = this.magnets[Math.floor(Math.random() * this.magnets.length)];
+        const angle = Math.random() * Math.PI * 2;
+        const dist = m.length / 2 + 42 + Math.random() * 170;
+        const x = m.pos.x + Math.cos(angle) * dist;
+        const y = m.pos.y + Math.sin(angle) * dist;
+        if (
+          x >= 14 &&
+          x <= this.width - 14 &&
+          y >= 14 &&
+          y <= this.height - 14 &&
+          this.magnetGap(x, y) > 26
+        ) {
+          p.pos.set(x, y);
+          p.vel.set(0, 0);
+          return;
+        }
+      }
+    }
+
     for (let attempt = 0; attempt < 30; attempt++) {
       const x = random(14, this.width - 14);
       const y = random(14, this.height - 14);
-      if (!this.insideAnyMagnet(x, y, 4)) {
+      if (this.magnetGap(x, y) > 26) {
         p.pos.set(x, y);
         p.vel.set(0, 0);
         return;
@@ -254,38 +278,66 @@ class ParticleSystem {
 
     for (const p of this.particles) {
       p.update(this, dt);
-      const hitPole = this.resolveMagnetCollision(p);
-      if (hitPole || this.outOfBounds(p)) this.respawnAtNorthPole(p);
+      this.resolveMagnetCollision(p);
+      if (this.outOfBounds(p) || this.magnetGap(p.pos.x, p.pos.y) < 10) {
+        this.spawn(p);
+      }
     }
   }
 
-  // 자석 끝(극)에 닿은 철가루는 N극 근처에서 다시 뿜어져 나온다.
-  // → 철가루가 자기장 선을 따라 계속 순환하는 것처럼 보인다.
-  respawnAtNorthPole(p) {
-    const northPoles = this.poles.filter((pole) => pole.q > 0);
-    const pool = northPoles.length ? northPoles : this.poles;
-    if (!pool.length) {
-      this.spawn(p);
-      return;
+  // 자석 표면까지 남은 거리 (음수면 표면 안쪽)
+  magnetGap(x, y) {
+    let best = Infinity;
+    for (const m of this.magnets) {
+      const rx = x - m.pos.x;
+      const ry = y - m.pos.y;
+      const cu = Math.max(
+        -m.length / 2,
+        Math.min(m.length / 2, rx * m.cos + ry * m.sin)
+      );
+      const cx = m.pos.x + m.cos * cu;
+      const cy = m.pos.y + m.sin * cu;
+      const dist = Math.hypot(x - cx, y - cy) - m.thickness / 2;
+      if (dist < best) best = dist;
+    }
+    return best;
+  }
+
+  // 자석 표면 근처에서 밀어내는 힘.
+  // 철가루가 자석 속으로 파고들거나 극에 빨려 붙는 느낌을 줄인다.
+  avoidMagnets(x, y, out = this._avoidScratch) {
+    let ax = 0;
+    let ay = 0;
+    const range = 46;
+
+    for (const m of this.magnets) {
+      const rx = x - m.pos.x;
+      const ry = y - m.pos.y;
+      const cu = Math.max(
+        -m.length / 2,
+        Math.min(m.length / 2, rx * m.cos + ry * m.sin)
+      );
+      const cx = m.pos.x + m.cos * cu;
+      const cy = m.pos.y + m.sin * cu;
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1e-3) continue;
+
+      const gap = dist - m.thickness / 2;
+      if (gap >= range) continue;
+
+      const t = 1 - Math.max(gap, 0) / range; // 표면에서 1, 범위 끝에서 0
+      const push = t * t;
+
+      // 바깥으로 부드럽게 밀어내기
+      ax += (dx / dist) * push * 1.25;
+      ay += (dy / dist) * push * 1.25;
     }
 
-    const pole = pool[Math.floor(Math.random() * pool.length)];
-    const m = pole.magnet;
-    const baseAngle = Math.atan2(pole.y - m.pos.y, pole.x - m.pos.x);
-
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const angle = baseAngle + random(-0.85, 0.85);
-      const dist = m.thickness * 0.5 + 14 + random(0, 22) + attempt * 6;
-      const x = pole.x + Math.cos(angle) * dist;
-      const y = pole.y + Math.sin(angle) * dist;
-      if (!this.insideAnyMagnet(x, y, 4)) {
-        p.pos.set(x, y);
-        p.vel.set(Math.cos(angle) * 0.35, Math.sin(angle) * 0.35);
-        return;
-      }
-    }
-
-    this.spawn(p);
+    out.x = ax;
+    out.y = ay;
+    return out;
   }
 
   outOfBounds(p) {
@@ -318,9 +370,6 @@ class ParticleSystem {
 
       if (dist2 >= radius * radius) continue;
 
-      // 극 끝부분에 닿으면 흡수
-      if (Math.abs(u) > half - m.thickness * 0.45) return true;
-
       const dist = Math.sqrt(dist2);
       let nx;
       let ny;
@@ -340,8 +389,11 @@ class ParticleSystem {
         p.vel.x -= vn * nx;
         p.vel.y -= vn * ny;
       }
+
+      // 표면에서 살짝 밀어내 다음 프레임에 다시 파고들지 않게
+      p.vel.x += nx * 0.12;
+      p.vel.y += ny * 0.12;
     }
-    return false;
   }
 
   insideAnyMagnet(x, y, pad = 0) {
@@ -359,7 +411,13 @@ class ParticleSystem {
       const r = Math.round(128 + 112 * t);
       const g = Math.round(150 + 100 * t);
       const b = Math.round(184 + 70 * t);
-      const a = 0.18 + 0.42 * p.alpha;
+
+      // 자석에 가까워질수록 서서히 옅어져서, 표면으로 빨려드는 느낌을 없앤다.
+      const gap = this.magnetGap(p.pos.x, p.pos.y);
+      const fade = Math.max(0, Math.min(1, (gap - 8) / 30));
+      if (fade <= 0) continue;
+
+      const a = (0.18 + 0.42 * p.alpha) * fade;
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a})`;
       ctx.fillRect(p.pos.x - p.size / 2, p.pos.y - p.size / 2, p.size, p.size);
     }

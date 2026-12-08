@@ -9,6 +9,7 @@ class IronFiling {
     this.seed = random(1000);
     this._b = { x: 0, y: 0 };
     this._g = { x: 0, y: 0 };
+    this._a = { x: 0, y: 0 };
   }
 
   update(system, dt = 1) {
@@ -24,13 +25,18 @@ class IronFiling {
       dy = b.y / mag;
     }
 
-    // 2) 자기장이 강해지는 방향(극 쪽으로 끌림)
+    // 2) 자기장이 강해지는 방향(극 쪽으로 약하게 끌림)
     const g = system.fieldGradient(this.pos.x, this.pos.y, 3, this._g);
     const gm = Math.hypot(g.x, g.y);
     if (gm > 1e-12) {
-      dx += (g.x / gm) * 0.85;
-      dy += (g.y / gm) * 0.85;
+      dx += (g.x / gm) * 0.55;
+      dy += (g.y / gm) * 0.55;
     }
+
+    // 3) 자석 몸체는 피해 흐른다 — 안으로 빨려 들어가지 않게
+    const a = system.avoidMagnets(this.pos.x, this.pos.y, this._a);
+    dx += a.x;
+    dy += a.y;
 
     const speed = 0.2 + 1.4 * influence;
     const dm = Math.hypot(dx, dy);
@@ -39,7 +45,7 @@ class IronFiling {
       dy = (dy / dm) * speed;
     }
 
-    // 3) 미세한 흔들림 — 점들이 살아 움직이게
+    // 4) 미세한 흔들림 — 점들이 살아 움직이게
     const t = system.time * 0.03 + this.seed * 6;
     dx += Math.sin(t * 1.7) * 0.05;
     dy += Math.cos(t * 1.3) * 0.05;
