@@ -1,18 +1,11 @@
-// 사각 자석 + 철가루 파티클 시스템.
-// 자석끼리는 제공된 rule()로 서로 끌고 밀며, 철가루는 자석에 붙었다가
+// 막대 자석 하나 + 철가루 파티클 시스템.
+// 왼쪽 끝이 N극, 오른쪽 끝이 S극인 막대 자석을 하나만 둔다.
+// 철가루는 자기장을 따라 자석으로 끌려가 표면에 붙었다가,
 // 일정 시간이 지나면 다시 떨어져 자기장을 따라 움직인다.
+// (이전에 쓰던 rule()은 Rules.js에 그대로 남겨 두었다.)
 
 const FIELD_STRENGTH = 1e6; // 극의 세기
-const FIELD_SOFTENING = 18; // 극 근처 특이점 완화
-
-// rule()의 90px 범위를 실제 화면 크기에 맞게 늘리기 위한 좌표 스케일.
-// 좌표를 줄여서 넣고 힘을 다시 키우는 방식이라 rule()은 그대로 쓴다.
-const RULE_SCALE = 0.12;
-const MAGNET_ATTRACT = -6;
-const MAGNET_REPEL = 3;
-const MAGNET_DAMPING = 0.95;
-const MAGNET_MAX_SPEED = 2.4;
-const MAGNET_MAX_ACCEL = 0.18;
+const FIELD_SOFTENING = 16; // 극 근처 특이점 완화
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -26,79 +19,51 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 class Magnet {
-  constructor(x, y, polarity = 1, size = 96) {
+  constructor(x, y, length = 360, thickness = 68) {
     this.pos = createVector(x, y);
-    this.vel = createVector(0, 0);
-    this.force = createVector(0, 0);
-    this.polarity = polarity; // +1 = N, -1 = S
-    this.size = size;
+    this.length = length;
+    this.thickness = thickness;
     this.dragging = false;
   }
 
-  get label() {
-    return this.polarity > 0 ? 'N' : 'S';
+  get halfW() {
+    return this.length / 2;
   }
 
+  get halfH() {
+    return this.thickness / 2;
+  }
+
+  // 막대 양 끝 가까이에 N극과 S극을 둔다.
   poles() {
+    const offset = this.length * 0.4;
     return [
       {
-        x: this.pos.x,
+        x: this.pos.x - offset,
         y: this.pos.y,
-        q: this.polarity,
+        q: 1,
+        magnet: this,
+      },
+      {
+        x: this.pos.x + offset,
+        y: this.pos.y,
+        q: -1,
         magnet: this,
       },
     ];
   }
 
   contains(x, y, pad = 0) {
-    const h = this.size / 2 + pad;
-    return Math.abs(x - this.pos.x) <= h && Math.abs(y - this.pos.y) <= h;
-  }
-
-  applyRuleForce(force) {
-    this.force.add(force);
-  }
-
-  integrate(dt, width, height) {
-    if (this.dragging) {
-      this.force.set(0, 0);
-      return;
-    }
-
-    if (this.force.magSq() > MAGNET_MAX_ACCEL * MAGNET_MAX_ACCEL) {
-      this.force.setMag(MAGNET_MAX_ACCEL);
-    }
-
-    this.vel.add(this.force.copy().mult(dt));
-    this.vel.mult(Math.pow(MAGNET_DAMPING, dt));
-
-    if (this.vel.magSq() > MAGNET_MAX_SPEED * MAGNET_MAX_SPEED) {
-      this.vel.setMag(MAGNET_MAX_SPEED);
-    }
-
-    this.pos.add(this.vel.copy().mult(dt));
-    this.force.set(0, 0);
-
-    const margin = this.size / 2 + 10;
-    if (this.pos.x < margin) {
-      this.pos.x = margin;
-      this.vel.x = Math.abs(this.vel.x) * 0.4;
-    } else if (this.pos.x > width - margin) {
-      this.pos.x = width - margin;
-      this.vel.x = -Math.abs(this.vel.x) * 0.4;
-    }
-
-    if (this.pos.y < margin) {
-      this.pos.y = margin;
-      this.vel.y = Math.abs(this.vel.y) * 0.4;
-    } else if (this.pos.y > height - margin) {
-      this.pos.y = height - margin;
-      this.vel.y = -Math.abs(this.vel.y) * 0.4;
-    }
+    return (
+      Math.abs(x - this.pos.x) <= this.halfW + pad &&
+      Math.abs(y - this.pos.y) <= this.halfH + pad
+    );
   }
 
   draw(ctx) {
-    const h = this.size / 2;
+    const hw = this.halfW;
+    const hh = this.halfH;
+    const radius = Math.min(hh * 0.28, 12);
 
     ctx.save();
     ctx.translate(this.pos.x, this.pos.y);
@@ -106,24 +71,36 @@ class Magnet {
     // 바닥 그림자
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 6;
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 7;
     ctx.fillStyle = '#0a0a0a';
-    roundRectPath(ctx, -h, -h, this.size, this.size, 4);
+    roundRectPath(ctx, -hw, -hh, this.length, this.thickness, radius);
     ctx.fill();
     ctx.restore();
 
-    // 검은 사각 자석
+    // 검은 막대 자석
     ctx.fillStyle = '#0a0a0a';
-    roundRectPath(ctx, -h, -h, this.size, this.size, 4);
+    roundRectPath(ctx, -hw, -hh, this.length, this.thickness, radius);
     ctx.fill();
 
+    // 가운데 구분선
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -hh + 6);
+    ctx.lineTo(0, hh - 6);
+    ctx.stroke();
+
     // N / S
+    const fontSize = Math.round(
+      Math.min(this.thickness * 0.5, this.length * 0.13)
+    );
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 ${Math.round(this.size * 0.34)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+    ctx.font = `600 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.label, 0, this.size * 0.02);
+    ctx.fillText('N', -hw * 0.52, this.thickness * 0.02);
+    ctx.fillText('S', hw * 0.52, this.thickness * 0.02);
 
     ctx.restore();
   }
@@ -192,9 +169,9 @@ class ParticleSystem {
       for (let attempt = 0; attempt < 24; attempt++) {
         const m = this.magnets[Math.floor(Math.random() * this.magnets.length)];
         const angle = Math.random() * Math.PI * 2;
-        const dist = m.size * 0.9 + 24 + Math.random() * 190;
-        const x = m.pos.x + Math.cos(angle) * dist;
-        const y = m.pos.y + Math.sin(angle) * dist;
+        const dist = m.length * 0.34 + 30 + Math.random() * 200;
+        const x = m.pos.x + Math.cos(angle) * dist * 1.15;
+        const y = m.pos.y + Math.sin(angle) * dist * 0.72;
         if (
           x >= 14 &&
           x <= this.width - 14 &&
@@ -259,38 +236,8 @@ class ParticleSystem {
     return out;
   }
 
-  // rule()은 화면 좌표를 그대로 쓰면 90px 밖에서는 힘이 0이 된다.
-  // 좌표를 RULE_SCALE만큼 줄여 넣고, 돌아온 힘을 다시 키워서
-  // 실제 화면에서는 훨씬 넓은 범위에서 상호작용하게 한다.
-  ruleProxies(magnets) {
-    return magnets.map((m) => ({
-      pos: createVector(m.pos.x * RULE_SCALE, m.pos.y * RULE_SCALE),
-      addForce: (force) => m.applyRuleForce(force.mult(RULE_SCALE)),
-    }));
-  }
-
   update(dt = 1) {
     if (dt > 0) this.time += dt;
-
-    for (const m of this.magnets) m.force.set(0, 0);
-
-    if (dt > 0) {
-      const north = this.magnets.filter((m) => m.polarity > 0);
-      const south = this.magnets.filter((m) => m.polarity < 0);
-      const northPs = this.ruleProxies(north);
-      const southPs = this.ruleProxies(south);
-
-      // N-S는 서로 당기고, 같은 극끼리는 밀어낸다.
-      rule(northPs, southPs, MAGNET_ATTRACT);
-      rule(southPs, northPs, MAGNET_ATTRACT);
-      rule(northPs, northPs, MAGNET_REPEL);
-      rule(southPs, southPs, MAGNET_REPEL);
-    }
-
-    for (const m of this.magnets) {
-      m.integrate(dt, this.width, this.height);
-    }
-    this.resolveMagnetCollisions();
     this.updatePoles();
 
     for (const p of this.particles) {
@@ -317,57 +264,6 @@ class ParticleSystem {
     }
   }
 
-  // 자석끼리 겹치지 않게 분리한다.
-  resolveMagnetCollisions() {
-    for (let i = 0; i < this.magnets.length; i++) {
-      for (let j = i + 1; j < this.magnets.length; j++) {
-        const a = this.magnets[i];
-        const b = this.magnets[j];
-        const dx = b.pos.x - a.pos.x;
-        const dy = b.pos.y - a.pos.y;
-        const half = (a.size + b.size) / 2 + 2;
-        const ox = half - Math.abs(dx);
-        const oy = half - Math.abs(dy);
-
-        if (ox <= 0 || oy <= 0) continue;
-
-        let nx = 0;
-        let ny = 0;
-        let push = 0;
-        if (ox < oy) {
-          nx = dx >= 0 ? 1 : -1;
-          push = ox / 2;
-        } else {
-          ny = dy >= 0 ? 1 : -1;
-          push = oy / 2;
-        }
-
-        if (!a.dragging) {
-          a.pos.x -= nx * push;
-          a.pos.y -= ny * push;
-        }
-        if (!b.dragging) {
-          b.pos.x += nx * push;
-          b.pos.y += ny * push;
-        }
-
-        const rvx = b.vel.x - a.vel.x;
-        const rvy = b.vel.y - a.vel.y;
-        const vn = rvx * nx + rvy * ny;
-        if (vn < 0) {
-          if (!a.dragging) {
-            a.vel.x += nx * vn * 0.6;
-            a.vel.y += ny * vn * 0.6;
-          }
-          if (!b.dragging) {
-            b.vel.x -= nx * vn * 0.6;
-            b.vel.y -= ny * vn * 0.6;
-          }
-        }
-      }
-    }
-  }
-
   magnetAt(x, y) {
     for (const m of this.magnets) {
       if (m.contains(x, y)) return m;
@@ -375,46 +271,46 @@ class ParticleSystem {
     return null;
   }
 
-  // 자석 표면(정사각형 가장자리)에 철가루를 붙인다.
+  // 막대 자석 표면(직사각형 가장자리)에 철가루를 붙인다.
   attach(p, m) {
-    const half = m.size / 2;
+    const hw = m.halfW;
+    const hh = m.halfH;
     const dx = p.pos.x - m.pos.x;
     const dy = p.pos.y - m.pos.y;
 
-    const dl = dx + half;
-    const dr = half - dx;
-    const dt = dy + half;
-    const db = half - dy;
+    const dl = dx + hw;
+    const dr = hw - dx;
+    const dt = dy + hh;
+    const db = hh - dy;
     const min = Math.min(dl, dr, dt, db);
 
-    let cx = Math.max(-half, Math.min(half, dx));
-    let cy = Math.max(-half, Math.min(half, dy));
+    let cx = Math.max(-hw, Math.min(hw, dx));
+    let cy = Math.max(-hh, Math.min(hh, dy));
     let nx = 0;
     let ny = 0;
 
     if (min === dl) {
-      cx = -half;
+      cx = -hw;
       nx = -1;
     } else if (min === dr) {
-      cx = half;
+      cx = hw;
       nx = 1;
     } else if (min === dt) {
-      cy = -half;
+      cy = -hh;
       ny = -1;
     } else {
-      cy = half;
+      cy = hh;
       ny = 1;
     }
 
-    // 가장자리를 따라 흩뿌려서 한 점에만 뭉치지 않게 한다.
-    const jitter = random(-m.size * 0.34, m.size * 0.34);
+    // 표면을 따라 흩뿌려서 한 점에만 뭉치지 않게 한다.
     if (nx !== 0) {
-      cy = Math.max(-half, Math.min(half, cy + jitter));
+      cy = Math.max(-hh, Math.min(hh, cy + random(-hh * 0.9, hh * 0.9)));
     } else {
-      cx = Math.max(-half, Math.min(half, cx + jitter));
+      cx = Math.max(-hw, Math.min(hw, cx + random(-m.length * 0.2, m.length * 0.2)));
     }
 
-    const out = random(1.5, 7.5);
+    const out = random(1.5, 7);
     p.local.x = cx + nx * out;
     p.local.y = cy + ny * out;
     p.stickNormal = { x: nx, y: ny };
@@ -508,9 +404,9 @@ class ParticleSystem {
     for (const pole of this.poles) {
       const m = pole.magnet;
       const sign = pole.q > 0 ? 1 : -1;
-      const seedRadius = m.size * 0.78;
-      for (let i = 0; i < 16; i++) {
-        const angle = (i / 16) * Math.PI * 2 + 0.18;
+      const seedRadius = m.thickness * 0.75;
+      for (let i = 0; i < 20; i++) {
+        const angle = (i / 20) * Math.PI * 2 + 0.12;
         const sx = pole.x + Math.cos(angle) * seedRadius;
         const sy = pole.y + Math.sin(angle) * seedRadius;
         if (this.insideAnyMagnet(sx, sy, 2)) continue;
@@ -527,7 +423,7 @@ class ParticleSystem {
     let y = y0;
     ctx.moveTo(x, y);
 
-    for (let i = 0; i < 280; i++) {
+    for (let i = 0; i < 300; i++) {
       const b = this.fieldAt(x, y, this._fieldScratch);
       const mag = Math.hypot(b.x, b.y);
       if (mag < 1e-9) break;
@@ -562,9 +458,10 @@ class ParticleSystem {
     for (const m of this.magnets) {
       m.pos.x *= sx;
       m.pos.y *= sy;
-      const margin = m.size / 2 + 10;
-      m.pos.x = constrain(m.pos.x, margin, w - margin);
-      m.pos.y = constrain(m.pos.y, margin, h - margin);
+      const marginX = m.halfW + 10;
+      const marginY = m.halfH + 10;
+      m.pos.x = constrain(m.pos.x, marginX, w - marginX);
+      m.pos.y = constrain(m.pos.y, marginY, h - marginY);
     }
 
     for (const p of this.particles) {
