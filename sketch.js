@@ -17,14 +17,18 @@ function setup() {
 
   system = new ParticleSystem(windowWidth, windowHeight, Number(countSlider.value));
 
-  const length = constrain(
-    Math.min(windowWidth * 0.56, windowHeight * 0.62),
-    240,
-    420
-  );
-  const thickness = constrain(length * 0.19, 52, 78);
+  const size = constrain(Math.min(windowWidth, windowHeight) * 0.12, 70, 100);
   system.addMagnet(
-    new Magnet(windowWidth * 0.5, windowHeight * 0.45, length, thickness)
+    new Magnet(windowWidth * 0.32, windowHeight * 0.32, 1, size) // N
+  );
+  system.addMagnet(
+    new Magnet(windowWidth * 0.68, windowHeight * 0.32, -1, size) // S
+  );
+  system.addMagnet(
+    new Magnet(windowWidth * 0.32, windowHeight * 0.68, 1, size) // N
+  );
+  system.addMagnet(
+    new Magnet(windowWidth * 0.68, windowHeight * 0.68, -1, size) // S
   );
 
   system.populate();
@@ -83,8 +87,11 @@ function mousePressed() {
     magnet,
     offsetX: magnet.pos.x - mouseX,
     offsetY: magnet.pos.y - mouseY,
+    lastX: mouseX,
+    lastY: mouseY,
   };
   magnet.dragging = true;
+  magnet.vel.set(0, 0);
   cursor('grabbing');
   return false;
 }
@@ -92,10 +99,14 @@ function mousePressed() {
 function mouseDragged() {
   if (!dragging) return;
   const m = dragging.magnet;
-  const marginX = m.halfW + 12;
-  const marginY = m.halfH + 12;
-  m.pos.x = constrain(mouseX + dragging.offsetX, marginX, width - marginX);
-  m.pos.y = constrain(mouseY + dragging.offsetY, marginY, height - marginY);
+  const margin = m.size / 2 + 12;
+  m.pos.x = constrain(mouseX + dragging.offsetX, margin, width - margin);
+  m.pos.y = constrain(mouseY + dragging.offsetY, margin, height - margin);
+
+  // 던졌을 때 이어지는 움직임을 위해 드래그 속도를 기록한다.
+  m.vel.set((mouseX - dragging.lastX) * 0.35, (mouseY - dragging.lastY) * 0.35);
+  dragging.lastX = mouseX;
+  dragging.lastY = mouseY;
   return false;
 }
 
