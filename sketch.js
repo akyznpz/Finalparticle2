@@ -17,18 +17,12 @@ function setup() {
 
   system = new ParticleSystem(windowWidth, windowHeight, Number(countSlider.value));
 
-  const size = constrain(Math.min(windowWidth, windowHeight) * 0.12, 70, 100);
+  const size = constrain(Math.min(windowWidth, windowHeight) * 0.11, 68, 92);
   system.addMagnet(
-    new Magnet(windowWidth * 0.32, windowHeight * 0.32, 1, size) // N
+    new Magnet(windowWidth * 0.42, windowHeight * 0.5, 'e', size)
   );
   system.addMagnet(
-    new Magnet(windowWidth * 0.68, windowHeight * 0.32, -1, size) // S
-  );
-  system.addMagnet(
-    new Magnet(windowWidth * 0.32, windowHeight * 0.68, 1, size) // N
-  );
-  system.addMagnet(
-    new Magnet(windowWidth * 0.68, windowHeight * 0.68, -1, size) // S
+    new Magnet(windowWidth * 0.58, windowHeight * 0.5, 'i', size)
   );
 
   system.populate();
@@ -99,7 +93,7 @@ function mousePressed() {
 function mouseDragged() {
   if (!dragging) return;
   const m = dragging.magnet;
-  const margin = m.size / 2 + 12;
+  const margin = m.radius + 12;
   m.pos.x = constrain(mouseX + dragging.offsetX, margin, width - margin);
   m.pos.y = constrain(mouseY + dragging.offsetY, margin, height - margin);
 
