@@ -1,52 +1,75 @@
 // 철가루 한 알.
-// 자기장이 강한 쪽(자석)으로 끌려가고, 자석에 닿으면 표면에 붙는다.
-// 일정 시간이 지나면 표면에서 떨어져 다시 자기장을 따라 움직인다.
+// 두 부류로 나뉜다.
+// - e 부류: i 자석 입자를 따라가 표면에 붙는다.
+// - i 부류: e 자석 입자에게서 멀어진다.
 class IronFiling {
-  constructor(x = 0, y = 0) {
-    this.pos = createVector(x, y);
+  constructor(kind = Math.random() < 0.5 ? 'e' : 'i') {
+    this.pos = createVector(0, 0);
     this.vel = createVector(0, 0);
     this.size = random(1.2, 2.4);
     this.alpha = random(0.55, 0.95);
     this.seed = random(1000);
 
+    this.kind = kind; // 'e' | 'i'
+    this.fleeRange = random(100, 260);
     this.stuck = false;
     this.magnet = null;
     this.local = { x: 0, y: 0 };
     this.stickNormal = null;
     this.detachAt = 0;
     this.attachCooldown = 0;
-
-    this._b = { x: 0, y: 0 };
-    this._g = { x: 0, y: 0 };
   }
 
   update(system, dt = 1) {
-    const g = system.fieldGradient(this.pos.x, this.pos.y, 3, this._g);
-    const gm = Math.hypot(g.x, g.y);
-
-    // 자기장이 강해지는 방향 = 자석 쪽
     let dx = 0;
     let dy = 0;
-    if (gm > 1e-12) {
-      dx = g.x / gm;
-      dy = g.y / gm;
+    let speed = 0.3;
+
+    if (this.kind === 'e') {
+      // e 부류는 i 입자를 쫓아간다.
+      const target = system.nearestMagnetOfType(this.pos.x, this.pos.y, 'i');
+      if (target) {
+        const vx = target.pos.x - this.pos.x;
+        const vy = target.pos.y - this.pos.y;
+        const dist = Math.hypot(vx, vy) || 1;
+        const ux = vx / dist;
+        const uy = vy / dist;
+        const influence = 1 / (1 + dist / 170);
+
+        // 살짝 옆으로 휘어 들어가도록 수직 성분을 더한다.
+        dx = ux - uy * 0.35;
+        dy = uy + ux * 0.35;
+        speed = 0.35 + 1.65 * influence;
+      }
+    } else {
+      // i 부류는 e 입자에게서 멀어진다. 너무 멀리 있으면 힘이 약해져
+      // 가장자리에 쌓이지 않고 e 주변에서만 비켜선다.
+      const source = system.nearestMagnetOfType(this.pos.x, this.pos.y, 'e');
+      if (source) {
+        const vx = this.pos.x - source.pos.x;
+        const vy = this.pos.y - source.pos.y;
+        const dist = Math.hypot(vx, vy) || 1;
+        const range = this.fleeRange;
+        if (dist < range) {
+          const ux = vx / dist;
+          const uy = vy / dist;
+          const influence = 1 - dist / range;
+
+          // 멀어지면서 옆으로도 흩어지게 한다.
+          dx = ux - uy * 0.5;
+          dy = uy + ux * 0.5;
+          speed = 1.9 * influence;
+        }
+      }
     }
 
-    const b = system.fieldAt(this.pos.x, this.pos.y, this._b);
-    const bm = Math.hypot(b.x, b.y);
-
-    // 자기장에 수직인 아주 약한 회전 성분 — 궤적이 자연스럽게 휜다.
-    if (bm > 1e-9) {
-      dx += (-b.y / bm) * 0.35;
-      dy += (b.x / bm) * 0.35;
-    }
-
-    const influence = Math.min(bm * 0.02, 1);
-    const speed = 0.25 + 1.35 * influence;
     const dm = Math.hypot(dx, dy);
     if (dm > 1e-9) {
       dx = (dx / dm) * speed;
       dy = (dy / dm) * speed;
+    } else {
+      dx = 0;
+      dy = 0;
     }
 
     // 미세한 흔들림

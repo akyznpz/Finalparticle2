@@ -1,6 +1,8 @@
 // 원형 자석 입자 두 개(e, i) + 철가루 파티클 시스템.
 // e는 i를 끌어당기고, i는 e에게서 도망친다(비대칭 rule 호출).
-// 철가루는 두 입자의 표면에 붙었다가 일정 시간이 지나면 다시 떨어진다.
+// 철가루도 두 부류로 나뉜다.
+// - e 부류(동그란 철가루): i 입자를 따라가 표면에 붙었다가 떨어진다.
+// - i 부류(사각 철가루): e 입자에게서 계속 멀어진다.
 
 const FIELD_STRENGTH = 1e6; // 극의 세기
 const FIELD_SOFTENING = 18; // 극 근처 특이점 완화
@@ -106,6 +108,9 @@ class Magnet {
 
   draw(ctx) {
     const r = this.radius;
+    const isE = this.type === 'e';
+    const fill = isE ? '#f5c518' : '#2563eb';
+    const ink = isE ? '#111111' : '#ffffff';
 
     ctx.save();
     ctx.translate(this.pos.x, this.pos.y);
@@ -115,20 +120,20 @@ class Magnet {
     ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 6;
-    ctx.fillStyle = '#0a0a0a';
+    ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // 검은 원형 입자
-    ctx.fillStyle = '#0a0a0a';
+    // 노란 e 입자 / 파란 i 입자
+    ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
 
     // e / i
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = ink;
     ctx.font = `600 ${Math.round(this.size * 0.56)}px ui-serif, Georgia, "Times New Roman", serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -167,7 +172,8 @@ class ParticleSystem {
   populate() {
     this.particles = [];
     for (let i = 0; i < this.count; i++) {
-      const p = new IronFiling();
+      // 두 부류가 정확히 반반이 되게 번갈아 만든다.
+      const p = new IronFiling(i % 2 === 0 ? 'e' : 'i');
       this.spawn(p);
       this.particles.push(p);
     }
@@ -175,7 +181,7 @@ class ParticleSystem {
 
   setCount(n) {
     while (this.particles.length < n) {
-      const p = new IronFiling();
+      const p = new IronFiling(this.particles.length % 2 === 0 ? 'e' : 'i');
       this.spawn(p);
       this.particles.push(p);
     }
@@ -316,7 +322,11 @@ class ParticleSystem {
       p.update(this, dt);
 
       const magnet = this.magnetAt(p.pos.x, p.pos.y);
-      if (magnet && this.time >= p.attachCooldown) {
+      if (
+        magnet &&
+        this.time >= p.attachCooldown &&
+        this.canAttach(p, magnet)
+      ) {
         this.attach(p, magnet);
       } else {
         this.bounceAtEdges(p);
@@ -377,6 +387,27 @@ class ParticleSystem {
       if (m.contains(x, y)) return m;
     }
     return null;
+  }
+
+  nearestMagnetOfType(x, y, type) {
+    let best = null;
+    let bestDistSq = Infinity;
+    for (const m of this.magnets) {
+      if (m.type !== type) continue;
+      const dx = m.pos.x - x;
+      const dy = m.pos.y - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  // e 부류 철가루만 i 입자에 달라붙는다. i 부류는 붙지 않고 계속 도망친다.
+  canAttach(p, m) {
+    return p.kind === 'e' && m.type === 'i';
   }
 
   // 원형 자석 입자의 표면에 철가루를 붙인다.
@@ -467,9 +498,16 @@ class ParticleSystem {
     ctx.fillStyle = '#0a0a0a';
     for (const p of this.particles) {
       ctx.globalAlpha = p.stuck ? 0.95 : 0.5 + 0.4 * p.alpha;
-      ctx.beginPath();
-      ctx.arc(p.pos.x, p.pos.y, p.size * 0.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (p.kind === 'i') {
+        // i 부류는 작은 사각 철가루
+        const s = p.size;
+        ctx.fillRect(p.pos.x - s / 2, p.pos.y - s / 2, s, s);
+      } else {
+        // e 부류는 둥근 철가루
+        ctx.beginPath();
+        ctx.arc(p.pos.x, p.pos.y, p.size * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
