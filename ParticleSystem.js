@@ -1,8 +1,9 @@
 // 원형 자석 입자 두 개(e, i) + 철가루 파티클 시스템.
-// e는 i를 끌어당기고, i는 e에게서 도망친다(비대칭 rule 호출).
+// e(노랑)는 i(파랑)를 끌어당기고, i는 e에게서 도망친다(비대칭 rule 호출).
+// 자석 입자는 화면 경계를 넘어 계속 이어서 움직인다.
 // 철가루도 두 부류로 나뉜다.
-// - e 부류(동그란 철가루): i 입자를 따라가 표면에 붙었다가 떨어진다.
-// - i 부류(사각 철가루): e 입자에게서 계속 멀어진다.
+// - e 부류(노란 동그란 철가루): i 입자를 따라가 표면에 붙었다가 떨어진다.
+// - i 부류(파란 사각 철가루): e 입자에게서 계속 멀어진다.
 
 const FIELD_STRENGTH = 1e6; // 극의 세기
 const FIELD_SOFTENING = 18; // 극 근처 특이점 완화
@@ -15,6 +16,9 @@ const MAGNET_FLEE = 7; // i가 e에게서 도망침
 const MAGNET_DAMPING = 0.95;
 const MAGNET_MAX_SPEED = 2.4;
 const MAGNET_MAX_ACCEL = 0.18;
+
+const E_COLOR = '#eab308'; // e: 노랑
+const I_COLOR = '#2563eb'; // i: 파랑
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -88,28 +92,27 @@ class Magnet {
     this.pos.add(this.vel.copy().mult(dt));
     this.force.set(0, 0);
 
+    // 화면 가장자리에서 멈추지 않고 반대편으로 이어서 움직인다.
     const margin = this.radius + 10;
+    const spanX = width - margin * 2;
+    const spanY = height - margin * 2;
     if (this.pos.x < margin) {
-      this.pos.x = margin;
-      this.vel.x = Math.abs(this.vel.x) * 0.4;
+      this.pos.x += spanX;
     } else if (this.pos.x > width - margin) {
-      this.pos.x = width - margin;
-      this.vel.x = -Math.abs(this.vel.x) * 0.4;
+      this.pos.x -= spanX;
     }
 
     if (this.pos.y < margin) {
-      this.pos.y = margin;
-      this.vel.y = Math.abs(this.vel.y) * 0.4;
+      this.pos.y += spanY;
     } else if (this.pos.y > height - margin) {
-      this.pos.y = height - margin;
-      this.vel.y = -Math.abs(this.vel.y) * 0.4;
+      this.pos.y -= spanY;
     }
   }
 
   draw(ctx) {
     const r = this.radius;
     const isE = this.type === 'e';
-    const fill = isE ? '#f5c518' : '#2563eb';
+    const fill = isE ? E_COLOR : I_COLOR;
     const ink = isE ? '#111111' : '#ffffff';
 
     ctx.save();
@@ -277,11 +280,17 @@ class ParticleSystem {
   // rule()은 화면 좌표를 그대로 쓰면 90px 밖에서는 힘이 0이 된다.
   // 좌표를 RULE_SCALE만큼 줄여 넣고, 돌아온 힘을 다시 키워서
   // 실제 화면에서는 훨씬 넓은 범위에서 상호작용하게 한다.
-  ruleProxies(magnets) {
-    return magnets.map((m) => ({
-      pos: createVector(m.pos.x * RULE_SCALE, m.pos.y * RULE_SCALE),
+  ruleProxyAt(m, x, y) {
+    return {
+      pos: createVector(x * RULE_SCALE, y * RULE_SCALE),
       addForce: (force) => m.applyRuleForce(force.mult(RULE_SCALE)),
-    }));
+    };
+  }
+
+  // 경계를 넘어 이어진 화면(토러스)에서의 최단 변위.
+  wrapDelta(d, period) {
+    if (period <= 0) return d;
+    return d - period * Math.round(d / period);
   }
 
   update(dt = 1) {
@@ -292,12 +301,29 @@ class ParticleSystem {
     if (dt > 0) {
       const eMagnets = this.magnets.filter((m) => m.type === 'e');
       const iMagnets = this.magnets.filter((m) => m.type === 'i');
-      const ePs = this.ruleProxies(eMagnets);
-      const iPs = this.ruleProxies(iMagnets);
 
-      // e는 i를 잡아당기고, i는 e에게서 도망친다.
-      rule(ePs, iPs, MAGNET_ATTRACT);
-      rule(iPs, ePs, MAGNET_FLEE);
+      for (const e of eMagnets) {
+        for (const i of iMagnets) {
+          const margin = (e.radius + i.radius) / 2 + 10;
+          const periodX = this.width - margin * 2;
+          const periodY = this.height - margin * 2;
+          const dx = this.wrapDelta(i.pos.x - e.pos.x, periodX);
+          const dy = this.wrapDelta(i.pos.y - e.pos.y, periodY);
+
+          // e는 i를 잡아당기고, i는 e에게서 도망친다.
+          // 경계 너머에 있어도 최단 거리 방향으로 힘이 작용한다.
+          rule(
+            [this.ruleProxyAt(e, e.pos.x, e.pos.y)],
+            [this.ruleProxyAt(i, e.pos.x + dx, e.pos.y + dy)],
+            MAGNET_ATTRACT
+          );
+          rule(
+            [this.ruleProxyAt(i, i.pos.x, i.pos.y)],
+            [this.ruleProxyAt(e, i.pos.x - dx, i.pos.y - dy)],
+            MAGNET_FLEE
+          );
+        }
+      }
     }
 
     for (const m of this.magnets) {
@@ -495,15 +521,15 @@ class ParticleSystem {
 
   drawParticles(ctx) {
     ctx.save();
-    ctx.fillStyle = '#0a0a0a';
     for (const p of this.particles) {
-      ctx.globalAlpha = p.stuck ? 0.95 : 0.5 + 0.4 * p.alpha;
+      ctx.fillStyle = p.kind === 'e' ? E_COLOR : I_COLOR;
+      ctx.globalAlpha = p.stuck ? 0.95 : 0.7 + 0.25 * p.alpha;
       if (p.kind === 'i') {
-        // i 부류는 작은 사각 철가루
+        // i 부류는 작은 파란 사각 철가루
         const s = p.size;
         ctx.fillRect(p.pos.x - s / 2, p.pos.y - s / 2, s, s);
       } else {
-        // e 부류는 둥근 철가루
+        // e 부류는 작은 노란 둥근 철가루
         ctx.beginPath();
         ctx.arc(p.pos.x, p.pos.y, p.size * 0.5, 0, Math.PI * 2);
         ctx.fill();
